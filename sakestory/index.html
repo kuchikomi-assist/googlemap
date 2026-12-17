@@ -226,7 +226,7 @@
   // ==================================================================
   const CONFIG = {
     storeName: "サケストーリー",
-    areaKeyword: "堺東",
+    areaKeyword: "堺東", // 2026-12-17から下書きの文章には自動で入れない（buildReviewTextの説明を参照）
     addressLine: "SAKAI-HIGASHI ・ 堺東",
     // 見出し。\n の位置で改行する
     headerTitle: "本日のお料理とお酒、\nいかがでしたか。",
@@ -251,12 +251,15 @@
     menu: ["日本酒", "炙り料理", "おつまみ", "ビール", "サワー・ハイボール"],
     impression: [
       "日本酒の種類が豊富だった", "料理に合う日本酒を教えてもらえた", "炙り料理が香ばしかった",
-      "日本酒に詳しくなくても楽しめた", "料理が美味しかった", "店員さんが気さくだった",
-      "店内の雰囲気が落ち着いていた", "一人でも入りやすかった"
+      "日本酒に詳しくなくても楽しめた", "料理が美味しかった", "お店の方が気さくだった",
+      "店内の雰囲気が落ち着いていた", "一人でも入りやすかった",
+      // 2026-12-17 実際の口コミ（個室・カウンター・お手頃・提供が早い）に合わせて追加
+      "個室でゆっくりできた", "カウンター席で気軽に飲めた", "お値段がお手頃だった", "料理が出てくるのが早かった"
     ],
     recommend: [
       "日本酒が好きな人", "日本酒をこれから楽しみたい人", "仕事帰りに一杯飲みたい人",
-      "一人でゆっくり飲みたい人", "美味しいつまみでお酒を楽しみたい人", "新しいお店を開拓したい人"
+      "一人でゆっくり飲みたい人", "美味しいつまみでお酒を楽しみたい人", "新しいお店を開拓したい人",
+      "個室でゆっくり飲みたい人"
     ]
   };
 
@@ -265,11 +268,13 @@
     "炙り料理が香ばしかった": { menu: ["炙り料理"] },
     "料理に合う日本酒を教えてもらえた": { menu: ["日本酒"] },
     "日本酒に詳しくなくても楽しめた": { menu: ["日本酒"] },
-    "一人でも入りやすかった": { reason: ["一人飲み", "仕事帰りの一杯"] }
+    "一人でも入りやすかった": { reason: ["一人飲み", "仕事帰りの一杯"] },
+    "料理が出てくるのが早かった": { menu: ["炙り料理", "おつまみ"] }
   };
   const RECOMMEND_NEEDS = {
     "日本酒をこれから楽しみたい人": { menu: ["日本酒"] },
-    "一人でゆっくり飲みたい人": { reason: ["一人飲み", "仕事帰りの一杯"] }
+    "一人でゆっくり飲みたい人": { reason: ["一人飲み", "仕事帰りの一杯"] },
+    "個室でゆっくり飲みたい人": { impression: ["個室でゆっくりできた"] }
   };
 
   const FREE_TEXT_HINTS = [
@@ -326,6 +331,8 @@
     if (!need) return true;
     return Object.entries(need).every(([key, list]) => list.some(v => selected[key].has(v)));
   }
+  // 1回のご来店で両方はふつう起きない組み合わせ（片方を選んだら、もう片方の選択は外す）
+  const EXCLUSIVE = [["個室でゆっくりできた", "カウンター席で気軽に飲めた"]];
   function visibleChips(key) {
     const needs = key === "impression" ? IMPRESSION_NEEDS : key === "recommend" ? RECOMMEND_NEEDS : null;
     if (!needs) return CHIP_DATA[key];
@@ -399,6 +406,13 @@
       return;
     }
     showMsg("");
+    EXCLUSIVE.forEach(pair => {
+      if (!pair.includes(label)) return;
+      pair.filter(o => o !== label && set.has(o)).forEach(o => {
+        set.delete(o);
+        document.querySelectorAll("#stepContent .chip").forEach(c => { if (c.dataset.value === o) setChip(c, false); });
+      });
+    });
     set.add(label);
     setChip(chip, true);
   }
@@ -426,57 +440,120 @@
   });
 
   // ------------------------------------------------------------------
-  // 下書きの組み立て
-  // ・店名とエリア名は、書き出しで1回ずつだけ（何度も入れるとキーワードの詰め込みに見える）
-  // ・言い回しと文の順番をランダムにして、同じ選択でも毎回ちがう文章になるようにする
+  // 下書きの組み立て（2026-12-17 見直し）
+  // ・お客様が選んだこと（実際の体験）だけで文章を作る。選んでいないことは足さない
+  // ・地名（堺東）は自動では入れない。Googleのルールで、お店が「特定の内容を入れるよう
+  //   依頼すること」は禁止されているため（入れたい方はご自身で書き足せる）
+  // ・店名は入れない文も多くする（口コミはお店のページに載るので、なくても伝わる）
+  // ・文の順番・つなぎ方・言い回し・締めをばらばらにして、何人分を並べても同じ型に見えないようにする
   // ------------------------------------------------------------------
+  // 「〜だった／〜かった／〜た」を「〜でした／〜かったです／〜ました」にする
+  function polite(p) {
+    if (p.endsWith("だった")) return p.slice(0, -3) + "でした";
+    if (p.endsWith("かった")) return p + "です";
+    if (p.endsWith("た")) return p.slice(0, -1) + "ました";
+    return p;
+  }
+  function chance(r) { return Math.random() < r; }
+  // 「寄る」が自然なご利用だけ
+  const DROP_IN = ["仕事帰りの一杯", "一人飲み"];
+
   function buildReviewText() {
     const reason = [...selected.reason][0];
     const menus = shuffle([...selected.menu]);
     const impressions = shuffle([...selected.impression]);
     const recommends = shuffle([...selected.recommend]);
     const freeText = freeTextValue.trim();
-    const { storeName: s, areaKeyword: a } = CONFIG;
-    const when = pickRandom(["", "", "", "先日、", "この前、", "今週、"]);
+    const s = CONFIG.storeName;
+    const when = pickRandom(["", "", "", "", "先日、", "この前、", "今週、"]);
+    const menu = joinWith(menus, pickRandom(["と", "と", "、"]));
+    const withName = chance(0.4);
 
-    const lines = [pickRandom([
-      `${when}${reason}で、${a}の${s}さんに伺いました。`,
-      `${when}${a}にある${s}さんに、${reason}で行ってきました。`,
-      `${when}${reason}で${s}さん（${a}）に行きました。`,
-      `${when}${reason}に、${a}の${s}さんを利用しました。`,
-      `${when}${a}の${s}さんへ、${reason}で伺いました。`
-    ])];
+    // 書き出し（来店のきっかけ）。ときどき頼んだものも一緒に書く
+    let opening, menuDone = false;
+    if (chance(0.3)) {
+      opening = pickRandom([
+        `${when}${reason}で伺い、${menu}をいただきました。`,
+        `${when}${reason}で利用して、${menu}を頼みました。`,
+        `${when}${reason}で、${menu}を楽しみました。`
+      ]);
+      menuDone = true;
+    } else if (withName) {
+      opening = pickRandom([
+        `${when}${reason}で${s}さんに伺いました。`,
+        `${when}${s}さんに${reason}で行ってきました。`,
+        `${when}${reason}に${s}さんを利用しました。`
+      ]);
+    } else {
+      opening = pickRandom([
+        `${when}${reason}で伺いました。`,
+        `${when}${reason}で利用しました。`,
+        `${when}${reason}で行ってきました。`,
+        ...(DROP_IN.includes(reason) ? [`${when}${reason}に寄らせてもらいました。`] : []),
+        `${reason}で${when ? when.replace("、", "") + "お邪魔しました。" : "お邪魔しました。"}`
+      ]);
+    }
 
-    const menu = joinWith(menus, "と");
-    const blocks = [pickRandom([
-      `${menu}をいただきました。`,
-      `今回は${menu}を頼みました。`,
-      `注文したのは${menu}です。`,
-      `${menu}を中心にいただきました。`
-    ])];
-    blocks.push(pickRandom([
-      `${joinClauses(impressions)}のが良かったです。`,
-      `${joinClauses(impressions)}のが印象に残っています。`,
-      `${joinClauses(impressions)}ので、満足しています。`,
-      `個人的には、${joinClauses(impressions)}のが嬉しかったです。`,
-      `${joinClauses(impressions)}ところが良かったです。`
-    ]));
-    blocks.push(pickRandom([
-      `${joinWith(recommends, "や")}には、おすすめしたいお店です。`,
-      `${joinWith(recommends, "や")}にはぴったりだと思います。`,
-      `${joinWith(recommends, "や")}には、一度行ってみてほしいです。`,
-      `${joinWith(recommends, "や")}に合うお店だと思います。`
-    ]));
+    const blocks = [];
+    let menuBlock = null;
+    if (!menuDone && chance(0.85)) {
+      blocks.push(menuBlock = pickRandom([
+        `${menu}をいただきました。`,
+        `今回は${menu}を頼みました。`,
+        `注文したのは${menu}です。`,
+        `${menu}を中心にいただきました。`,
+        `頼んだのは${menu}。`
+      ]));
+    }
 
-    // 書き出しの次は「頼んだもの」。感想とおすすめだけ順番を入れ替える
-    lines.push(blocks[0]);
-    shuffle(blocks.slice(1)).forEach(b => lines.push(b));
+    // 良かったところ：1文にまとめる／1つずつ文にする、を混ぜる
+    if (impressions.length >= 2 && chance(0.5)) {
+      const parts = impressions.map(polite);
+      const lead = ["", "特に、", "何より、"];
+      const link = ["", "それに、", "あと、", "", "それから、"];
+      blocks.push(parts.map((p, i) => (i === 0 ? pickRandom(lead) : pickRandom(link)) + p + "。").join(""));
+    } else {
+      const j = joinClauses(impressions);
+      blocks.push(pickRandom([
+        `${j}のが良かったです。`,
+        `${j}のが印象に残っています。`,
+        `${j}ので、満足しています。`,
+        `個人的には、${j}のが嬉しかったです。`,
+        `${j}ところが良かったです。`,
+        `${j}のがよかった！`
+      ]));
+    }
+
+    if (chance(0.9)) {
+      const r = joinWith(recommends, pickRandom(["や", "や", "、"]));
+      blocks.push(pickRandom([
+        `${r}には、おすすめしたいお店です。`,
+        `${r}にはぴったりだと思います。`,
+        `${r}には、一度行ってみてほしいです。`,
+        `${r}に合うお店だと思います。`,
+        `${r}におすすめです。`,
+        `${r}なら、きっと楽しめると思います。`
+      ]));
+    }
+
+    const lines = [opening];
+    const order = shuffle(blocks);
+    // 頼んだものの文は、たいてい書き出しのすぐあと
+    const mi = menuBlock ? order.indexOf(menuBlock) : -1;
+    if (mi > 0 && chance(0.7)) { order.splice(mi, 1); order.unshift(menuBlock); }
+    order.forEach(b => lines.push(b));
     if (freeText) lines.push(freeText);
 
-    const closings = ["また伺います。", "ごちそうさまでした。", "また行きます。ごちそうさまでした。", "次は違うお酒も飲んでみたいです。"];
+    const closings = [
+      "また伺います。", "ごちそうさまでした。", "また行きます。ごちそうさまでした。",
+      "次は違うお酒も飲んでみたいです。", "また寄らせてもらいます。", "ごちそうさまでした！",
+      "次回も楽しみにしています。", ""
+    ];
     if (CONFIG.justOpened) closings.push("オープンしたばかりのお店なので、これからも楽しみです。");
-    lines.push(pickRandom(closings));
-    return lines.join("\n");
+    const c = pickRandom(closings);
+    if (c) lines.push(c);
+    // 改行の入れ方もばらけさせる（全部改行／ひと続き）
+    return chance(0.35) ? lines.join("") : lines.join("\n");
   }
 
   function fitHeight(ta) {
