@@ -156,6 +156,7 @@
   @keyframes pop { from { opacity: 0; transform: scale(.92); } to { opacity: 1; transform: none; } }
 
   /* ---------- 回答完了 ---------- */
+  .finish { display: grid; gap: 8px; margin-top: 22px; padding-top: 18px; border-top: 1px dashed var(--line); }
   .done-card { text-align: center; padding: 30px 20px 24px; }
   .done-mark {
     width: 64px; height: 64px; margin: 6px auto 18px; transform: rotate(45deg);
@@ -223,7 +224,11 @@
         <p class="copied pop" id="copyMsg" hidden>コピーしました</p>
         <a class="btn btn-primary" id="googleMapBtn" href="#" target="_blank" rel="noopener noreferrer">Googleマップで口コミを書く</a>
         <p class="map-note" id="mapNote" hidden></p>
-        <button type="button" class="reset" id="postedBtn" hidden>口コミを投稿したら、こちらをタップ</button>
+      </div>
+      <!-- 2026-12-19 口コミを投稿してもしなくても、アンケートは完了できる（完了画面を口コミと引き換えにしないため） -->
+      <div class="finish">
+        <button type="button" class="btn btn-outline" id="finishBtn">アンケートを完了する</button>
+        <p class="map-note">口コミを投稿しなくても、ここで完了できます</p>
       </div>
 
       <ol class="how">
@@ -646,9 +651,7 @@
       btn.removeAttribute("aria-disabled");
       btn.textContent = "Googleマップで口コミを書く";
       note.hidden = true;
-      document.getElementById("postedBtn").hidden = false;
     } else {
-      document.getElementById("postedBtn").hidden = true;
       btn.removeAttribute("href");
       btn.setAttribute("aria-disabled", "true");
       btn.textContent = "Googleマップは準備中です";
@@ -672,7 +675,8 @@
   // ------------------------------------------------------------------
   // 回答完了画面（2026-12-19 オーナー希望）
   // ・「Googleマップで口コミを書く」を押して、Googleの画面からこのページに戻ってきたら完了画面を出す
-  // ・自動で切り替わらない端末のために「投稿したら、こちらをタップ」も置く
+  // ・口コミを投稿しない人も「アンケートを完了する」で完了画面に進める
+  //   （完了画面を口コミの投稿と引き換えにしないため。Googleのルールで、口コミと引き換えの特典は禁止）
   // ・※Googleに実際に投稿されたかどうかは、ブラウザからは確認できない（Googleが教えてくれない）
   // ・完了したことは端末に保存し、ページを開き直しても doneKeepHours の間は完了画面を出す
   // ------------------------------------------------------------------
@@ -726,7 +730,7 @@
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible" && wentToGoogle) complete();
   });
-  document.getElementById("postedBtn").addEventListener("click", complete);
+  document.getElementById("finishBtn").addEventListener("click", complete);
   document.getElementById("doneBackBtn").addEventListener("click", () => {
     // 投稿がまだだった人のために、下書きに戻れるようにする（完了の記録は消す）
     clearDone();
