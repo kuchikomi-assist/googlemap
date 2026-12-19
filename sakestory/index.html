@@ -289,10 +289,12 @@
   // ここから下はロジック（通常は編集不要）
   // ------------------------------------------------------------------
   const STEPS = [
-    { key: "reason", title: "今日はどんなご利用でしたか？", max: 1, required: true },
-    { key: "menu", title: "頼んだものは？", max: 2, required: true },
-    { key: "impression", title: "良かったところは？", max: 3, required: true },
-    { key: "recommend", title: "どんな方におすすめしたいですか？", max: 2, required: true },
+    // 2026-12-19 代表指示で、選べる数の上限をなくした（いくつでも選べる）
+    { key: "reason", title: "今日はどんなご利用でしたか？", required: true },
+    { key: "menu", title: "頼んだものは？", required: true },
+    // 全部選ぶ人どうしの下書きは似やすいので、上限は付けずに「特に」と添える
+    { key: "impression", title: "良かったところは？", required: true, hint: "特に良かったものを、いくつでも選べます" },
+    { key: "recommend", title: "どんな方におすすめしたいですか？", required: true, hint: "特におすすめしたい方を、いくつでも選べます" },
     { key: "free", title: "ご自身の言葉でひとこと", required: false }
   ];
   const KANJI = ["一", "二", "三", "四", "五"];
@@ -331,8 +333,14 @@
     if (!need) return true;
     return Object.entries(need).every(([key, list]) => list.some(v => selected[key].has(v)));
   }
-  // 1回のご来店で両方はふつう起きない組み合わせ（片方を選んだら、もう片方の選択は外す）
-  const EXCLUSIVE = [["個室でゆっくりできた", "カウンター席で気軽に飲めた"]];
+  // 1回のご来店で同時にはふつう起きない組み合わせ（同じグループの中は1つだけ。
+  // 新しく選んだら、同じグループで前に選んでいたものは外す）
+  const EXCLUSIVE = [
+    ["個室でゆっくりできた", "カウンター席で気軽に飲めた"],
+    ["一人飲み", "友人との飲み会", "デート", "家族との食事"],  // 誰と来たか
+    ["一人飲み", "誕生日・記念日のお祝い"],
+    ["仕事帰りの一杯", "誕生日・記念日のお祝い"]               // 何の日か
+  ];
   function visibleChips(key) {
     const needs = key === "impression" ? IMPRESSION_NEEDS : key === "recommend" ? RECOMMEND_NEEDS : null;
     if (!needs) return CHIP_DATA[key];
@@ -377,7 +385,7 @@
       const chips = visibleChips(step.key).map(label =>
         `<button type="button" class="chip${selected[step.key].has(label) ? " on" : ""}" data-value="${label}" aria-pressed="${selected[step.key].has(label)}">${label}</button>`
       ).join("");
-      const hint = step.max === 1 ? "ひとつ選んでください" : `${step.max}つまで選べます`;
+      const hint = step.hint || "当てはまるものを、いくつでも選べます";
       content.innerHTML = `${head}<p class="q-hint">${hint}</p><div class="chips">${chips}</div>`;
       content.querySelectorAll(".chip").forEach(chip => chip.addEventListener("click", () => toggleChip(step, chip)));
     }
@@ -398,13 +406,6 @@
     const set = selected[step.key];
     const label = chip.dataset.value;
     if (set.has(label)) { set.delete(label); setChip(chip, false); showMsg(""); return; }
-    if (step.max === 1) {
-      set.clear();
-      document.querySelectorAll("#stepContent .chip").forEach(c => setChip(c, false));
-    } else if (set.size >= step.max) {
-      showMsg(`選べるのは${step.max}つまでです`);
-      return;
-    }
     showMsg("");
     EXCLUSIVE.forEach(pair => {
       if (!pair.includes(label)) return;
@@ -420,7 +421,7 @@
   document.getElementById("nextBtn").addEventListener("click", () => {
     const step = STEPS[currentStep];
     if (step.required && selected[step.key].size === 0) {
-      showMsg(step.max === 1 ? "ひとつタップして選んでください" : "ひとつ以上タップして選んでください");
+      showMsg("ひとつ以上タップして選んでください");
       return;
     }
     if (currentStep < STEPS.length - 1) { currentStep++; renderStep(); window.scrollTo({ top: 0, behavior: "smooth" }); }
@@ -455,19 +456,30 @@
     return p;
   }
   function chance(r) { return Math.random() < r; }
+  // 配列からランダムに1つ取り出す（同じものを2回使わないため、元の配列から消す）
+  function takeRandom(arr) { return arr.length ? arr.splice(Math.floor(Math.random() * arr.length), 1)[0] : undefined; }
+  // 1〜3個ずつのかたまりに分ける
+  function chunkRandom(arr) {
+    const out = [];
+    for (let i = 0; i < arr.length;) { const n = 1 + Math.floor(Math.random() * 3); out.push(arr.slice(i, i + n)); i += n; }
+    return out;
+  }
   // 「寄る」が自然なご利用だけ
   const DROP_IN = ["仕事帰りの一杯", "一人飲み"];
 
   function buildReviewText() {
-    const reason = [...selected.reason][0];
+    const reasonsSel = shuffle([...selected.reason]);
+    const reason = joinWith(reasonsSel, "と");  // 上のグループ分けで、多くても2つ
     const menus = shuffle([...selected.menu]);
     const impressions = shuffle([...selected.impression]);
     const recommends = shuffle([...selected.recommend]);
     const freeText = freeTextValue.trim();
     const s = CONFIG.storeName;
     const when = pickRandom(["", "", "", "", "先日、", "この前、", "今週、"]);
-    const menu = joinWith(menus, pickRandom(["と", "と", "、"]));
+    const menu = joinWith(menus, menus.length >= 3 ? "、" : pickRandom(["と", "と", "、"]));
     const withName = chance(0.4);
+    // 改行の入れ方もばらけさせる（改行あり／ひと続き）
+    const nl = chance(0.65) ? "\n" : "";
 
     // 書き出し（来店のきっかけ）。ときどき頼んだものも一緒に書く
     let opening, menuDone = false;
@@ -489,7 +501,7 @@
         `${when}${reason}で伺いました。`,
         `${when}${reason}で利用しました。`,
         `${when}${reason}で行ってきました。`,
-        ...(DROP_IN.includes(reason) ? [`${when}${reason}に寄らせてもらいました。`] : []),
+        ...(reasonsSel.every(r => DROP_IN.includes(r)) ? [`${when}${reason}に寄らせてもらいました。`] : []),
         `${reason}で${when ? when.replace("、", "") + "お邪魔しました。" : "お邪魔しました。"}`
       ]);
     }
@@ -506,34 +518,49 @@
       ]));
     }
 
-    // 良かったところ：1文にまとめる／1つずつ文にする、を混ぜる
-    if (impressions.length >= 2 && chance(0.5)) {
-      const parts = impressions.map(polite);
-      const lead = ["", "特に、", "何より、"];
-      const link = ["", "それに、", "あと、", "", "それから、"];
-      blocks.push(parts.map((p, i) => (i === 0 ? pickRandom(lead) : pickRandom(link)) + p + "。").join(""));
-    } else {
-      const j = joinClauses(impressions);
-      blocks.push(pickRandom([
-        `${j}のが良かったです。`,
-        `${j}のが印象に残っています。`,
-        `${j}ので、満足しています。`,
-        `個人的には、${j}のが嬉しかったです。`,
-        `${j}ところが良かったです。`,
-        `${j}のがよかった！`
-      ]));
-    }
+    // 良かったところ：いくつ選ばれても読みやすいように、1〜3個ずつの文に分ける。
+    // 1文にまとめる／1つずつ文にする、を混ぜ、同じ言い回しは1つの下書きで2回使わない
+    const impTemplates = [
+      j => `${j}のが良かったです。`,
+      j => `${j}のが印象に残っています。`,
+      j => `${j}ので、満足しています。`,
+      j => `個人的には、${j}のが嬉しかったです。`,
+      j => `${j}ところが良かったです。`,
+      j => `${j}のがよかった！`
+    ];
+    const impLead = ["", "特に、", "何より、"];
+    // つなぎの言葉は1つの下書きで同じものを使わない（なくなったら、つなぎなし）
+    const impLink = ["それに、", "あと、", "それから、", "ほかにも、", "", "", ""];
+    const link = () => takeRandom(impLink) || "";
+    const impSentences = chunkRandom(impressions).map((chunk, ci) => {
+      const lead = ci === 0 ? pickRandom(impLead) : link();
+      if (chunk.length >= 2 && chance(0.5)) {
+        return chunk.map((p, i) => (i === 0 ? lead : link()) + polite(p) + "。").join("");
+      }
+      const t = takeRandom(impTemplates) || (j => `${j}のも良かったです。`);
+      const body = t(joinClauses(chunk));
+      return body.startsWith("個人的には、") ? body : lead + body;
+    });
+    blocks.push(impSentences.join(nl && chance(0.6) ? "\n" : ""));
 
+    // おすすめしたい人：4つ以上なら2つの文に分ける
     if (chance(0.9)) {
-      const r = joinWith(recommends, pickRandom(["や", "や", "、"]));
-      blocks.push(pickRandom([
-        `${r}には、おすすめしたいお店です。`,
-        `${r}にはぴったりだと思います。`,
-        `${r}には、一度行ってみてほしいです。`,
-        `${r}に合うお店だと思います。`,
-        `${r}におすすめです。`,
-        `${r}なら、きっと楽しめると思います。`
-      ]));
+      const recTemplates = [
+        r => `${r}には、おすすめしたいお店です。`,
+        r => `${r}にはぴったりだと思います。`,
+        r => `${r}には、一度行ってみてほしいです。`,
+        r => `${r}に合うお店だと思います。`,
+        r => `${r}におすすめです。`,
+        r => `${r}なら、きっと楽しめると思います。`
+      ];
+      const groups = recommends.length >= 4
+        ? [recommends.slice(0, Math.ceil(recommends.length / 2)), recommends.slice(Math.ceil(recommends.length / 2))]
+        : [recommends];
+      const recText = groups.map((g, gi) => {
+        const r = joinWith(g, g.length >= 3 ? "、" : pickRandom(["や", "や", "、"]));
+        return gi === 0 ? takeRandom(recTemplates)(r) : pickRandom([`${r}にもおすすめです。`, `${r}にも合うと思います。`]);
+      }).join("");
+      blocks.push(recText);
     }
 
     const lines = [opening];
@@ -552,8 +579,7 @@
     if (CONFIG.justOpened) closings.push("オープンしたばかりのお店なので、これからも楽しみです。");
     const c = pickRandom(closings);
     if (c) lines.push(c);
-    // 改行の入れ方もばらけさせる（全部改行／ひと続き）
-    return chance(0.35) ? lines.join("") : lines.join("\n");
+    return lines.join(nl);
   }
 
   function fitHeight(ta) {
