@@ -248,7 +248,7 @@
       "家族との食事", "誕生日・記念日のお祝い"
     ],
     // ★仮のメニュー。実際のお品書きがわかったら差し替える（オーナーに確認）
-    menu: ["日本酒", "炙り料理", "おつまみ", "ビール", "サワー・ハイボール"],
+    menu: ["日本酒", "炙り料理", "おつまみ", "ビール", "サワー", "ハイボール"],
     impression: [
       "日本酒の種類が豊富だった", "料理に合う日本酒を教えてもらえた", "炙り料理が香ばしかった",
       "日本酒に詳しくなくても楽しめた", "料理が美味しかった", "お店の方が気さくだった",
@@ -268,7 +268,8 @@
     "炙り料理が香ばしかった": { menu: ["炙り料理"] },
     "料理に合う日本酒を教えてもらえた": { menu: ["日本酒"] },
     "日本酒に詳しくなくても楽しめた": { menu: ["日本酒"] },
-    "一人でも入りやすかった": { reason: ["一人飲み", "仕事帰りの一杯"] },
+    // 一人で来た人だけ（仕事帰りでも、誰かと一緒なら出さない）
+    "一人でも入りやすかった": { reason: ["一人飲み", "仕事帰りの一杯"], solo: true },
     "料理が出てくるのが早かった": { menu: ["炙り料理", "おつまみ"] }
   };
   const RECOMMEND_NEEDS = {
@@ -323,15 +324,12 @@
     if (arr.length <= 1) return arr[0] || "";
     return arr.slice(0, -1).join(sep) + sep + arr[arr.length - 1];
   }
-  // 感想（過去形の文）は「〜し、〜し、〜」でつなぐ
-  function joinClauses(arr) {
-    if (arr.length <= 1) return arr[0] || "";
-    return arr.slice(0, -1).map(s => s + "し、").join("") + arr[arr.length - 1];
-  }
 
   function meets(need) {
     if (!need) return true;
-    return Object.entries(need).every(([key, list]) => list.some(v => selected[key].has(v)));
+    const COMPANIONS = ["友人との飲み会", "デート", "家族との食事"];
+    if (need.solo && COMPANIONS.some(v => selected.reason.has(v))) return false;
+    return Object.entries(need).filter(([key]) => key !== "solo").every(([key, list]) => list.some(v => selected[key].has(v)));
   }
   // 1回のご来店で同時にはふつう起きない組み合わせ（同じグループの中は1つだけ。
   // 新しく選んだら、同じグループで前に選んでいたものは外す）
@@ -441,145 +439,139 @@
   });
 
   // ------------------------------------------------------------------
-  // 下書きの組み立て（2026-12-17 見直し）
+  // 下書きの組み立て（2026-12-19 自然な言葉に作り直し）
   // ・お客様が選んだこと（実際の体験）だけで文章を作る。選んでいないことは足さない
+  // ・選択肢の言葉をそのままつなぐと不自然になるので、選択肢ごとに「人が書くような文」を手で用意する
   // ・地名（堺東）は自動では入れない。Googleのルールで、お店が「特定の内容を入れるよう
   //   依頼すること」は禁止されているため（入れたい方はご自身で書き足せる）
-  // ・店名は入れない文も多くする（口コミはお店のページに載るので、なくても伝わる）
-  // ・文の順番・つなぎ方・言い回し・締めをばらばらにして、何人分を並べても同じ型に見えないようにする
+  // ・店名はときどき締めの一文に入るだけ（口コミはお店のページに載るので、なくても伝わる）
+  // ・言い回しと組み合わせをばらばらにして、何人分を並べても同じ型に見えないようにする
   // ------------------------------------------------------------------
-  // 「〜だった／〜かった／〜た」を「〜でした／〜かったです／〜ました」にする
-  function polite(p) {
-    if (p.endsWith("だった")) return p.slice(0, -3) + "でした";
-    if (p.endsWith("かった")) return p + "です";
-    if (p.endsWith("た")) return p.slice(0, -1) + "ました";
-    return p;
-  }
   function chance(r) { return Math.random() < r; }
   // 配列からランダムに1つ取り出す（同じものを2回使わないため、元の配列から消す）
   function takeRandom(arr) { return arr.length ? arr.splice(Math.floor(Math.random() * arr.length), 1)[0] : undefined; }
-  // 1〜3個ずつのかたまりに分ける
-  function chunkRandom(arr) {
-    const out = [];
-    for (let i = 0; i < arr.length;) { const n = 1 + Math.floor(Math.random() * 3); out.push(arr.slice(i, i + n)); i += n; }
-    return out;
-  }
-  // 「寄る」が自然なご利用だけ
-  const DROP_IN = ["仕事帰りの一杯", "一人飲み"];
+
+  // 来店のきっかけ。組み合わせ（誰と × 何の日）ごとに文を用意する
+  const OPENINGS = {
+    "仕事帰りの一杯": ["仕事帰りに一杯飲みに寄りました。", "仕事終わりに立ち寄りました。", "仕事帰りにふらっと寄りました。"],
+    "一人飲み": ["一人で飲みに行きました。", "一人でふらっと伺いました。", "一人飲みで利用しました。"],
+    "友人との飲み会": ["友人との飲み会で利用しました。", "友人と飲みに行きました。", "友達との飲み会で伺いました。"],
+    "デート": ["デートで利用しました。", "デートで伺いました。"],
+    "家族との食事": ["家族と食事に行きました。", "家族で伺いました。", "家族との食事で利用しました。"],
+    "誕生日・記念日のお祝い": ["お祝いの食事で利用しました。", "お祝いで伺いました。"],
+    "一人飲み+仕事帰りの一杯": ["仕事帰りに一人で寄りました。", "仕事終わりに一人で飲みに行きました。"],
+    "友人との飲み会+仕事帰りの一杯": ["仕事帰りに友人と飲みに行きました。", "仕事終わりに友達と飲みに寄りました。"],
+    "デート+仕事帰りの一杯": ["仕事帰りにデートで寄りました。", "仕事終わりにデートで利用しました。"],
+    "家族との食事+仕事帰りの一杯": ["仕事帰りに家族と食事に行きました。"],
+    "友人との飲み会+誕生日・記念日のお祝い": ["友人とのお祝いで利用しました。", "友達とお祝いの飲み会で伺いました。"],
+    "デート+誕生日・記念日のお祝い": ["お祝いのデートで利用しました。", "デートでお祝いをしに伺いました。"],
+    "家族との食事+誕生日・記念日のお祝い": ["家族のお祝いで利用しました。", "家族でお祝いの食事に伺いました。"]
+  };
+  const REASON_ORDER = ["一人飲み", "友人との飲み会", "デート", "家族との食事", "仕事帰りの一杯", "誕生日・記念日のお祝い"];
+
+  // 頼んだもの：お酒と料理に分けて書く
+  const MENU_WORD = {};  // 選択肢の言葉をそのまま使う（言い換えが必要になったらここに足す）
+  const DRINKS = ["日本酒", "ビール", "サワー", "ハイボール"];
+
+  // 良かったところ：s＝最初に書くとき、m＝2つ目以降（「も」が入る言い方）、t＝次の文につなぐ形
+  const IMPRESSION_TEXT = {
+    "日本酒の種類が豊富だった": { s: ["日本酒の種類が豊富でした。", "日本酒の種類がとても多かったです。", "日本酒がたくさん揃っていました。"], m: ["日本酒の種類も豊富でした。", "日本酒もたくさん揃っていました。"], t: "日本酒の種類が豊富で、" },
+    "料理に合う日本酒を教えてもらえた": { s: ["料理に合う日本酒を教えてもらえたのが嬉しかったです。", "料理に合わせて日本酒を選んでもらえました。"], m: ["料理に合う日本酒を教えてもらえたのも嬉しかったです。"], t: "料理に合う日本酒を教えてもらえて、" },
+    "炙り料理が香ばしかった": { s: ["炙り料理が香ばしかったです。", "炙り料理の香ばしさがよかったです。"], m: ["炙り料理も香ばしかったです。"], t: "炙り料理が香ばしくて、" },
+    "日本酒に詳しくなくても楽しめた": { s: ["日本酒に詳しくなくても楽しめました。", "日本酒に詳しくない私でも楽しめました。"], m: ["日本酒に詳しくなくても楽しめたのがよかったです。"], t: "日本酒に詳しくなくても楽しめて、" },
+    "料理が美味しかった": { s: ["料理が美味しかったです。", "お料理が美味しかったです。"], m: ["料理も美味しかったです。", "お料理も美味しかったです。"], t: "お料理が美味しくて、" },
+    "お店の方が気さくだった": { s: ["お店の方が気さくな方でした。", "お店の方が気さくで話しやすかったです。"], m: ["お店の方も気さくな方でした。", "お店の方も気さくで話しやすかったです。"], t: "お店の方が気さくで、" },
+    "店内の雰囲気が落ち着いていた": { s: ["店内は落ち着いた雰囲気でした。", "落ち着いた雰囲気のお店です。"], m: ["店内も落ち着いた雰囲気でした。"], t: "店内の雰囲気が落ち着いていて、" },
+    "一人でも入りやすかった": { s: ["一人でも入りやすいお店です。", "一人でも気軽に入れました。"], m: ["一人でも入りやすいのがありがたいです。"], t: "一人でも入りやすくて、" },
+    "個室でゆっくりできた": { s: ["個室でゆっくり過ごせました。", "個室があって、ゆっくりできました。"], m: ["個室でゆっくりできたのもよかったです。"], t: "個室でゆっくりできて、" },
+    "カウンター席で気軽に飲めた": { s: ["カウンター席で気軽に飲めました。", "カウンター席があるので気軽に飲めます。"], m: ["カウンター席で気軽に飲めたのもよかったです。"], t: "カウンター席で気軽に飲めて、" },
+    "お値段がお手頃だった": { s: ["お値段がお手頃でした。", "お値段が手頃なのもありがたいです。"], m: ["お値段もお手頃でした。", "お値段が手頃なのもありがたいです。"], t: "お値段もお手頃で、" },
+    "料理が出てくるのが早かった": { s: ["料理が出てくるのが早かったです。", "注文してから料理が出てくるまでが早かったです。"], m: ["料理の提供も早かったです。", "料理が出てくるのも早かったです。"], t: "料理が出てくるのが早くて、" }
+  };
 
   function buildReviewText() {
-    const reasonsSel = shuffle([...selected.reason]);
-    const reason = joinWith(reasonsSel, "と");  // 上のグループ分けで、多くても2つ
+    const reasons = REASON_ORDER.filter(r => selected.reason.has(r));
     const menus = shuffle([...selected.menu]);
     const impressions = shuffle([...selected.impression]);
     const recommends = shuffle([...selected.recommend]);
     const freeText = freeTextValue.trim();
-    const s = CONFIG.storeName;
-    const when = pickRandom(["", "", "", "", "先日、", "この前、", "今週、"]);
-    const menu = joinWith(menus, menus.length >= 3 ? "、" : pickRandom(["と", "と", "、"]));
-    const withName = chance(0.4);
-    // 改行の入れ方もばらけさせる（改行あり／ひと続き）
-    const nl = chance(0.65) ? "\n" : "";
+    const sentences = [];
 
-    // 書き出し（来店のきっかけ）。ときどき頼んだものも一緒に書く
-    let opening, menuDone = false;
-    if (chance(0.3)) {
-      opening = pickRandom([
-        `${when}${reason}で伺い、${menu}をいただきました。`,
-        `${when}${reason}で利用して、${menu}を頼みました。`,
-        `${when}${reason}で、${menu}を楽しみました。`
-      ]);
-      menuDone = true;
-    } else if (withName) {
-      opening = pickRandom([
-        `${when}${reason}で${s}さんに伺いました。`,
-        `${when}${s}さんに${reason}で行ってきました。`,
-        `${when}${reason}に${s}さんを利用しました。`
-      ]);
-    } else {
-      opening = pickRandom([
-        `${when}${reason}で伺いました。`,
-        `${when}${reason}で利用しました。`,
-        `${when}${reason}で行ってきました。`,
-        ...(reasonsSel.every(r => DROP_IN.includes(r)) ? [`${when}${reason}に寄らせてもらいました。`] : []),
-        `${reason}で${when ? when.replace("、", "") + "お邪魔しました。" : "お邪魔しました。"}`
-      ]);
-    }
+    // 1. 来店のきっかけ
+    const opening = OPENINGS[reasons.join("+")] || OPENINGS[reasons[0]];
+    sentences.push(pickRandom(["", "", "", "先日、", "この前、"]) + pickRandom(opening));
 
-    const blocks = [];
-    let menuBlock = null;
-    if (!menuDone && chance(0.85)) {
-      blocks.push(menuBlock = pickRandom([
-        `${menu}をいただきました。`,
-        `今回は${menu}を頼みました。`,
-        `注文したのは${menu}です。`,
-        `${menu}を中心にいただきました。`,
-        `頼んだのは${menu}。`
-      ]));
-    }
-
-    // 良かったところ：いくつ選ばれても読みやすいように、1〜3個ずつの文に分ける。
-    // 1文にまとめる／1つずつ文にする、を混ぜ、同じ言い回しは1つの下書きで2回使わない
-    const impTemplates = [
-      j => `${j}のが良かったです。`,
-      j => `${j}のが印象に残っています。`,
-      j => `${j}ので、満足しています。`,
-      j => `個人的には、${j}のが嬉しかったです。`,
-      j => `${j}ところが良かったです。`,
-      j => `${j}のがよかった！`
-    ];
-    const impLead = ["", "特に、", "何より、"];
-    // つなぎの言葉は1つの下書きで同じものを使わない（なくなったら、つなぎなし）
-    const impLink = ["それに、", "あと、", "それから、", "ほかにも、", "", "", ""];
-    const link = () => takeRandom(impLink) || "";
-    const impSentences = chunkRandom(impressions).map((chunk, ci) => {
-      const lead = ci === 0 ? pickRandom(impLead) : link();
-      if (chunk.length >= 2 && chance(0.5)) {
-        return chunk.map((p, i) => (i === 0 ? lead : link()) + polite(p) + "。").join("");
+    // 2. 頼んだもの（お酒と料理に分ける。たまに省く）
+    if (chance(0.85)) {
+      const word = m => MENU_WORD[m] || m;
+      const list = arr => arr.length >= 3 ? arr.slice(0, -1).map(word).join("、") + "、" + word(arr[arr.length - 1]) : arr.map(word).join("と");
+      const drinks = menus.filter(m => DRINKS.includes(m));
+      const foods = menus.filter(m => !DRINKS.includes(m));
+      if (drinks.length && foods.length && chance(0.6)) {
+        sentences.push(pickRandom([
+          `お酒は${list(drinks)}を、料理は${list(foods)}を頼みました。`,
+          `${list(drinks)}を飲みながら、${list(foods)}をいただきました。`
+        ]));
+      } else {
+        sentences.push(pickRandom([`${list(menus)}をいただきました。`, `今回は${list(menus)}を頼みました。`]));
       }
-      const t = takeRandom(impTemplates) || (j => `${j}のも良かったです。`);
-      const body = t(joinClauses(chunk));
-      return body.startsWith("個人的には、") ? body : lead + body;
-    });
-    blocks.push(impSentences.join(nl && chance(0.6) ? "\n" : ""));
-
-    // おすすめしたい人：4つ以上なら2つの文に分ける
-    if (chance(0.9)) {
-      const recTemplates = [
-        r => `${r}には、おすすめしたいお店です。`,
-        r => `${r}にはぴったりだと思います。`,
-        r => `${r}には、一度行ってみてほしいです。`,
-        r => `${r}に合うお店だと思います。`,
-        r => `${r}におすすめです。`,
-        r => `${r}なら、きっと楽しめると思います。`
-      ];
-      const groups = recommends.length >= 4
-        ? [recommends.slice(0, Math.ceil(recommends.length / 2)), recommends.slice(Math.ceil(recommends.length / 2))]
-        : [recommends];
-      const recText = groups.map((g, gi) => {
-        const r = joinWith(g, g.length >= 3 ? "、" : pickRandom(["や", "や", "、"]));
-        return gi === 0 ? takeRandom(recTemplates)(r) : pickRandom([`${r}にもおすすめです。`, `${r}にも合うと思います。`]);
-      }).join("");
-      blocks.push(recText);
     }
 
-    const lines = [opening];
-    const order = shuffle(blocks);
-    // 頼んだものの文は、たいてい書き出しのすぐあと
-    const mi = menuBlock ? order.indexOf(menuBlock) : -1;
-    if (mi > 0 && chance(0.7)) { order.splice(mi, 1); order.unshift(menuBlock); }
-    order.forEach(b => lines.push(b));
-    if (freeText) lines.push(freeText);
+    // 3. 良かったところ：2つまでを「〜て、〜も」でつなぎ、残りは1つずつの文にする
+    const impSent = [];
+    let first = true;
+    for (let i = 0; i < impressions.length;) {
+      const a = IMPRESSION_TEXT[impressions[i]];
+      const b = IMPRESSION_TEXT[impressions[i + 1]];
+      if (b && chance(0.55)) {
+        impSent.push(a.t + pickRandom(b.m));
+        i += 2;
+      } else {
+        impSent.push(pickRandom(first ? a.s : (chance(0.7) ? a.m : a.s)));
+        i += 1;
+      }
+      first = false;
+    }
+    // つなぎの言葉は多くて1回
+    if (impSent.length >= 3 && chance(0.6)) {
+      const k = 1 + Math.floor(Math.random() * (impSent.length - 1));
+      impSent[k] = pickRandom(["それに、", "あと、"]) + impSent[k];
+    }
+    sentences.push(...impSent);
 
-    const closings = [
-      "また伺います。", "ごちそうさまでした。", "また行きます。ごちそうさまでした。",
-      "次は違うお酒も飲んでみたいです。", "また寄らせてもらいます。", "ごちそうさまでした！",
-      "次回も楽しみにしています。", ""
-    ];
+    // 4. おすすめしたい人
+    if (chance(0.9)) {
+      const r = recommends;
+      let rec;
+      if (r.length === 1) {
+        rec = pickRandom([`${r[0]}におすすめです。`, `${r[0]}にはぴったりのお店だと思います。`, `${r[0]}には、ぜひ行ってみてほしいです。`]);
+      } else if (r.length === 2) {
+        rec = pickRandom([`${r[0]}や、${r[1]}におすすめです。`, `${r[0]}はもちろん、${r[1]}にもおすすめです。`, `${r[0]}にも、${r[1]}にも合うお店だと思います。`]);
+      } else {
+        const head = r.slice(0, -1).join("、");
+        rec = pickRandom([`${head}、${r[r.length - 1]}など、いろいろな人におすすめできるお店です。`, `${r[0]}はもちろん、${r.slice(1).join("、")}にもおすすめです。`]);
+      }
+      sentences.push(rec);
+    }
+
+    if (freeText) sentences.push(freeText);
+
+    // 5. 締め（店名はここでときどきだけ）
+    const s = CONFIG.storeName;
+    const closings = ["また伺います。", "ごちそうさまでした。", "また行きたいと思います。", "また寄らせてもらいます。", "次回も楽しみにしています。", `また${s}さんに行きたいです。`, ""];
+    if (DRINKS.some(d => selected.menu.has(d))) closings.push("次は違うお酒も飲んでみたいです。");
     if (CONFIG.justOpened) closings.push("オープンしたばかりのお店なので、これからも楽しみです。");
     const c = pickRandom(closings);
-    if (c) lines.push(c);
-    return lines.join(nl);
+    if (c) sentences.push(c);
+
+    // 改行：きっかけ／頼んだもの／感想／おすすめ…をまとまりで改行するか、ひと続きにするか
+    if (chance(0.35)) return sentences.join("");
+    const out = [];
+    sentences.forEach((t, i) => {
+      if (i > 0 && (impSent.includes(t) && impSent.indexOf(t) > 0) && chance(0.6)) out[out.length - 1] += t;
+      else out.push(t);
+    });
+    return out.join("\n");
   }
 
   function fitHeight(ta) {
