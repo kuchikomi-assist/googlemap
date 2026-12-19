@@ -155,6 +155,31 @@
   .pop { animation: pop .3s ease; }
   @keyframes pop { from { opacity: 0; transform: scale(.92); } to { opacity: 1; transform: none; } }
 
+  /* ---------- 回答完了 ---------- */
+  .done-card { text-align: center; padding: 30px 20px 24px; }
+  .done-mark {
+    width: 64px; height: 64px; margin: 6px auto 18px; transform: rotate(45deg);
+    background: var(--navy); display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 0 0 6px var(--navy-soft);
+  }
+  .done-mark svg { transform: rotate(-45deg); }
+  .done-badge {
+    display: inline-block; padding: 4px 14px; border: 1px solid var(--gold); color: var(--gold);
+    font-family: var(--mincho); font-weight: 800; font-size: 12px; letter-spacing: .3em;
+  }
+  .done-title { margin: 12px 0 0; font-family: var(--mincho); font-weight: 800; font-size: 20px; line-height: 1.6; color: var(--navy); }
+  .done-text { margin: 10px 0 0; font-size: 13px; line-height: 1.9; color: var(--sub); }
+  .done-time {
+    margin: 18px 0 0; padding: 12px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line);
+    font-size: 12px; color: var(--sub); line-height: 1.8;
+  }
+  .done-time b { font-family: var(--mincho); font-size: 15px; color: var(--navy); letter-spacing: .05em; }
+  /* 画面がスクショではなく「今ひらいている画面」だとわかるよう、時計の点を点滅させる */
+  .live-dot { display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: #2f7a4b; vertical-align: middle; animation: blink 1s steps(2, start) infinite; }
+  @keyframes blink { to { visibility: hidden; } }
+  .done-links { display: flex; justify-content: center; gap: 18px; margin-top: 16px; }
+  .done-links .reset { margin: 0; }
+
   footer { margin-top: 28px; text-align: center; font-size: 10.5px; color: #b4b0a4; }
   footer a { color: inherit; text-decoration: none; }
 </style>
@@ -198,6 +223,7 @@
         <p class="copied pop" id="copyMsg" hidden>コピーしました</p>
         <a class="btn btn-primary" id="googleMapBtn" href="#" target="_blank" rel="noopener noreferrer">Googleマップで口コミを書く</a>
         <p class="map-note" id="mapNote" hidden></p>
+        <button type="button" class="reset" id="postedBtn" hidden>口コミを投稿したら、こちらをタップ</button>
       </div>
 
       <ol class="how">
@@ -206,6 +232,23 @@
         <li>入力欄に貼り付けて、ご自身の言葉に直してから投稿</li>
       </ol>
       <button type="button" class="reset" id="resetBtn">はじめからやり直す</button>
+    </section>
+
+    <section class="card done-card fade" id="doneSection" hidden>
+      <div class="done-mark" aria-hidden="true">
+        <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+      </div>
+      <span class="done-badge">回答完了</span>
+      <h2 class="done-title">アンケートへのご回答、<br>ありがとうございました。</h2>
+      <p class="done-text" id="doneText"></p>
+      <p class="done-time">
+        完了日時　<b id="doneAt"></b><br>
+        <span class="live-dot" aria-hidden="true"></span>現在時刻　<b id="nowClock"></b>
+      </p>
+      <div class="done-links">
+        <button type="button" class="reset" id="doneBackBtn">下書きの画面に戻る</button>
+        <button type="button" class="reset" id="doneResetBtn">はじめからやり直す</button>
+      </div>
     </section>
 
     <footer id="poweredByFooter" hidden>
@@ -239,7 +282,12 @@
     // 開店してしばらく（目安：3か月）だけ「オープンしたばかり」の一文を使う。過ぎたら false にする
     justOpened: true,
     showPoweredBy: true,
-    poweredByUrl: "#"
+    poweredByUrl: "#",
+    // 2026-12-19 オーナー希望：Googleの口コミ画面へ進んで戻ってきたら「回答完了」画面を出す
+    // 完了画面の説明文
+    doneMessage: "Googleへの口コミのご投稿もありがとうございます。\nまたのご来店をお待ちしております。",
+    // 完了画面を出し続ける時間（時間）。この間にページを開き直しても完了画面が出る
+    doneKeepHours: 12
   };
 
   const CHIP_DATA = {
@@ -428,15 +476,19 @@
   document.getElementById("backBtn").addEventListener("click", () => {
     if (currentStep > 0) { currentStep--; renderStep(); }
   });
-  document.getElementById("resetBtn").addEventListener("click", () => {
+  document.getElementById("resetBtn").addEventListener("click", resetAll);
+  function resetAll() {
+    clearDone();
     Object.values(selected).forEach(s => s.clear());
     freeTextValue = "";
     currentStep = 0;
     document.getElementById("resultSection").hidden = true;
+    document.getElementById("doneSection").hidden = true;
     document.getElementById("wizard").hidden = false;
+    document.querySelector(".greeting").hidden = false;
     renderStep();
     window.scrollTo({ top: 0, behavior: "smooth" });
-  });
+  }
 
   // ------------------------------------------------------------------
   // 下書きの組み立て（2026-12-19 自然な言葉に作り直し）
@@ -594,7 +646,9 @@
       btn.removeAttribute("aria-disabled");
       btn.textContent = "Googleマップで口コミを書く";
       note.hidden = true;
+      document.getElementById("postedBtn").hidden = false;
     } else {
+      document.getElementById("postedBtn").hidden = true;
       btn.removeAttribute("href");
       btn.setAttribute("aria-disabled", "true");
       btn.textContent = "Googleマップは準備中です";
@@ -615,7 +669,81 @@
     setTimeout(() => { msg.hidden = true; }, 2500);
   });
 
+  // ------------------------------------------------------------------
+  // 回答完了画面（2026-12-19 オーナー希望）
+  // ・「Googleマップで口コミを書く」を押して、Googleの画面からこのページに戻ってきたら完了画面を出す
+  // ・自動で切り替わらない端末のために「投稿したら、こちらをタップ」も置く
+  // ・※Googleに実際に投稿されたかどうかは、ブラウザからは確認できない（Googleが教えてくれない）
+  // ・完了したことは端末に保存し、ページを開き直しても doneKeepHours の間は完了画面を出す
+  // ------------------------------------------------------------------
+  const DONE_KEY = "sakestory-done-at";
+  let wentToGoogle = false;
+  let clockTimer = null;
+
+  function fmt(d, withSec) {
+    const p = n => String(n).padStart(2, "0");
+    return `${d.getMonth() + 1}月${d.getDate()}日 ${p(d.getHours())}:${p(d.getMinutes())}` + (withSec ? `:${p(d.getSeconds())}` : "");
+  }
+  function saveDone(t) { try { localStorage.setItem(DONE_KEY, String(t)); } catch (e) {} }
+  function loadDone() {
+    try {
+      const t = Number(localStorage.getItem(DONE_KEY));
+      if (t && Date.now() - t < CONFIG.doneKeepHours * 3600 * 1000) return t;
+    } catch (e) {}
+    return 0;
+  }
+  function clearDone() {
+    try { localStorage.removeItem(DONE_KEY); } catch (e) {}
+    wentToGoogle = false;
+    clearInterval(clockTimer);
+  }
+
+  function showDone(t) {
+    document.getElementById("wizard").hidden = true;
+    document.getElementById("resultSection").hidden = true;
+    document.querySelector(".greeting").hidden = true;
+    document.getElementById("progress").innerHTML = "";
+    document.getElementById("doneText").innerHTML = CONFIG.doneMessage
+      .replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c])).replace(/\n/g, "<br>");
+    document.getElementById("doneAt").textContent = fmt(new Date(t), false);
+    const tick = () => { document.getElementById("nowClock").textContent = fmt(new Date(), true); };
+    tick();
+    clearInterval(clockTimer);
+    clockTimer = setInterval(tick, 1000);
+    document.getElementById("doneSection").hidden = false;
+    window.scrollTo({ top: 0 });
+  }
+  function complete() {
+    const t = loadDone() || Date.now();
+    saveDone(t);
+    showDone(t);
+  }
+
+  document.getElementById("googleMapBtn").addEventListener("click", () => {
+    if (CONFIG.googleMapReviewUrl) wentToGoogle = true;
+  });
+  // Googleの画面（別タブ・Googleマップのアプリ）から戻ってきたとき
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && wentToGoogle) complete();
+  });
+  document.getElementById("postedBtn").addEventListener("click", complete);
+  document.getElementById("doneBackBtn").addEventListener("click", () => {
+    // 投稿がまだだった人のために、下書きに戻れるようにする（完了の記録は消す）
+    clearDone();
+    document.getElementById("doneSection").hidden = true;
+    document.querySelector(".greeting").hidden = false;
+    if (document.getElementById("resultText").value) {
+      document.getElementById("resultSection").hidden = false;
+      renderProgress(true);
+    } else {
+      resetAll();
+    }
+  });
+  document.getElementById("doneResetBtn").addEventListener("click", resetAll);
+
   renderStep();
+  const savedDone = loadDone();
+  if (savedDone) showDone(savedDone);
 </script>
 </body>
 </html>
