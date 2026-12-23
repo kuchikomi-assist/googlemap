@@ -189,6 +189,8 @@
         googleMapReviewUrl: "https://search.google.com/local/writereview?placeid=ChIJv72Sz5XbAGAR37pCkQDcRmk",
         storeName: "Bian",
         areaKeyword: "中百舌鳥",
+        areaAlt: "なかもず",
+        serviceWords: ["ホワイトニング", "ホワイトニング", "セルフホワイトニング"],
         showPoweredBy: true,
         poweredByUrl: "#"
       },
@@ -262,11 +264,6 @@
   function joinList(arr) {
     if (arr.length <= 1) return arr[0] || "";
     return arr.slice(0, -1).join("や") + "や" + arr[arr.length - 1];
-  }
-  // 感想（過去形の文）は「〜し、〜し、〜」でつなぐ
-  function joinClauses(arr) {
-    if (arr.length <= 1) return arr[0] || "";
-    return arr.slice(0, -1).map(s => s + "し、").join("") + arr[arr.length - 1];
   }
   // メニュー名から（ ）の補足を外して、文章中で読みやすくする
   function menuInSentence(m) { return m.replace(/（.*?）/g, ""); }
@@ -385,78 +382,124 @@
   });
 
   // ------------------------------------------------------------------
-  // 口コミ下書きの組み立て
-  // ・店名とエリア名は、書き出しで1回ずつだけ（何度も入れるとキーワードの詰め込みに見える）
-  // ・言い回しと文の順番をランダムにして、同じ選択でも毎回ちがう文章になるようにする
+  // 口コミ下書きの組み立て（2026-12-23 作り直し）
+  // ・お客様が選んだことだけを書く（時期・気持ち・再来店の意思などを勝手に足さない）
+  // ・店名と地名は1回ずつ。「ホワイトニング」は必ず1〜2回（何のお店か伝わるように）
+  // ・同じ言葉が重なったら作り直す（isNatural）
+  // 選択肢を増やしたら、下の表にも言い回しを足す（なくても選択肢の文のまま動く）
   // ------------------------------------------------------------------
-  function buildReviewText() {
+  // lead: 書き出しの前に置く形 / after: 書き出しの後に置く形
+  const REASON_PHRASES = {
+    "初めてのホワイトニング": { lead: [], after: ["今回が初めてです。", "受けるのは初めてでした。"] },
+    "結婚式前のケア": { lead: ["結婚式の前に", "結婚式に向けて"], after: ["結婚式前のケアが目的です。", "結婚式を控えていたのがきっかけです。"] },
+    "写真撮影前のケア": { lead: ["写真撮影の前に", "写真撮影に向けて"], after: ["写真撮影前のケアが目的です。", "写真撮影を控えていたのがきっかけです。"] },
+    "コーヒーや紅茶の着色のケア": { lead: ["コーヒーや紅茶の着色が気になって"], after: ["コーヒーや紅茶の着色が気になったのがきっかけです。", "目的はコーヒーや紅茶の着色のケアです。"] },
+    "定期的なメンテナンス": { lead: ["定期的なメンテナンスとして", "定期的なメンテナンスのために"], after: ["定期的なメンテナンスが目的です。", "定期的なメンテナンスのためです。"] }
+  };
+  // group: 同じ仲間どうしは「〜で、〜でした」とつなぐ / order: つなぐときの順番（小さい方が先） / te: つなぐ形 / end: 言い切る形 / also: 2文目以降の形
+  const IMPRESSION_PHRASES = {
+    "歯科衛生士さんの説明が丁寧だった": { order: 1, group: "人", te: "歯科衛生士さんの説明が丁寧で", end: ["歯科衛生士さんの説明が丁寧でした", "歯科衛生士さんが丁寧に説明してくれました"], also: ["歯科衛生士さんの説明も丁寧でした"] },
+    "スタッフさんが話しやすかった": { order: 2, group: "人", te: "スタッフさんが話しやすくて", end: ["スタッフさんが話しやすかったです", "スタッフさんは話しやすい方でした"], also: ["スタッフさんも話しやすい方でした", "スタッフさんも話しやすかったです"] },
+    "完全個室で落ち着けた": { order: 3, group: "店", te: "完全個室で落ち着けて", end: ["完全個室で落ち着けました", "完全個室なので落ち着けました"], also: ["完全個室なので落ち着けました"] },
+    "施術中リラックスできた": { order: 5, group: "店", te: "施術中はリラックスできて", end: ["施術中はリラックスできました", "リラックスして施術を受けられました"], also: ["施術中もリラックスできました"] },
+    "店内が清潔だった": { order: 4, group: "店", te: "店内が清潔で", end: ["店内が清潔でした", "店内は清潔でした"], also: ["店内も清潔でした"] },
+    "予約が取りやすかった": { order: 7, group: "便利", te: "予約が取りやすくて", end: ["予約が取りやすかったです", "予約は取りやすかったです"], also: ["予約も取りやすかったです", "予約の取りやすさも助かりました"] },
+    "料金がわかりやすかった": { order: 8, group: "便利", te: "料金がわかりやすくて", end: ["料金がわかりやすかったです", "料金はわかりやすかったです"], also: ["料金もわかりやすかったです", "料金のわかりやすさも良かったです"] },
+    "駅から近くて通いやすかった": { order: 6, group: "便利", te: "駅から近くて通いやすく", end: ["駅から近くて通いやすかったです", "駅から近いので通いやすかったです"], also: ["駅から近くて通いやすいのも助かりました"] },
+    "子連れでも気兼ねなく過ごせた": { order: 9, group: "子ども", te: "子連れでも気兼ねなく過ごせて", end: ["子連れでも気兼ねなく過ごせました", "子どもと一緒でも気兼ねなく過ごせました"], also: ["子連れでも気兼ねなく過ごせたのがありがたかったです"] }
+  };
+  // 前の文と同じ言葉が重なるときに使う、おすすめしたい人の言い換え（意味は変えない）
+  const RECOMMEND_REWORDS = [
+    { word: "ホワイトニング", when: "初めて", from: "初めてホワイトニングを試したい人", to: "これから試してみたい人" },
+    { word: "ホワイトニング", when: "", from: "初めてホワイトニングを試したい人", to: "初めて試す人" },
+    { word: "着色", when: "着色", from: "歯の着色が気になる人", to: "同じように歯の色が気になる人" },
+    { word: "控え", when: "控え", from: "大事な予定を控えている人", to: "大事な予定がある人" },
+    { word: "説明", when: "説明", from: "丁寧に説明を聞きたい人", to: "しっかり話を聞いてから受けたい人" }
+  ];
+
+  function countOf(text, word) { return text.split(word).length - 1; }
+
+  function isNatural(t) {
+    const w = countOf(t, "ホワイトニング");
+    if (w < 1 || w > 2) return false;
+    const once = ["説明", "丁寧", "着色", "控え", "お願い", "今回", "おすすめ", "良かった", "助かり", "初めて",
+      "気にな", "目的", "きっかけ", "メニュー", "受け", "選び", "ので"];
+    if (once.some(x => countOf(t, x) > 1)) return false;
+    if (countOf(t, "やすかったです") > 1) return false;
+    if (countOf(t, "ました。") > 4) return false;
+    return true;
+  }
+
+  function buildImpression(list) {
+    const P = s => IMPRESSION_PHRASES[s] || { group: s, te: "", end: [s + "のが良かったです"], also: [s + "のも良かったです"] };
+    const single = s => pickRandom([pickRandom(P(s).end), pickRandom(P(s).end), ...(s.endsWith("やすかった") ? [] : [s + "のが良かったです", s + "のが印象に残っています"])]) + "。";
+    const rest = [...list];
+    const out = [];
+    // 同じ仲間が2つあれば1文にまとめる
+    for (let i = 0; i < rest.length && !out.length; i++) {
+      for (let j = 0; j < rest.length; j++) {
+        if (P(rest[i]).order < P(rest[j]).order && P(rest[i]).te && P(rest[i]).group === P(rest[j]).group && Math.random() < 0.8) {
+          out.push(`${P(rest[i]).te}、${pickRandom(P(rest[j]).also)}。`);
+          const pair = [rest[i], rest[j]];
+          pair.forEach(x => rest.splice(rest.indexOf(x), 1));
+          break;
+        }
+      }
+    }
+    rest.forEach(s => out.push(out.length ? pickRandom(P(s).also.concat(P(s).also, P(s).end)) + "。" : single(s)));
+    return out.join("");
+  }
+
+  function composeReview() {
     const reason = Array.from(selected.reason)[0];
-    const menu = menuInSentence(Array.from(selected.menu)[0] || "");
-    const impressions = shuffle(Array.from(selected.impression));
-    const recommends = shuffle(Array.from(selected.recommend));
-    const freeText = freeTextValue.trim();
-    const { storeName, areaKeyword } = CONFIG;
-    const isFirst = reason === "初めてのホワイトニング";
+    const menuLabel = menuInSentence(Array.from(selected.menu)[0] || "");
+    // 「ホワイトニング」は書き出しで出るので、セットはWaxだけを言う
+    const menu = menuLabel.replace("ホワイトニングとフェイシャルWaxのセット", "フェイシャルWaxとのセット");
+    const { storeName, areaKeyword, areaAlt, serviceWords } = CONFIG;
+    const area = pickRandom([areaKeyword, areaKeyword, areaAlt || areaKeyword]);
+    const place = pickRandom([`${area}の${storeName}さん`, `${area}の${storeName}さん`, `${area}にある${storeName}さん`]);
+    const w = pickRandom(serviceWords || ["ホワイトニング"]);
+    const rp = REASON_PHRASES[reason] || { lead: [reason + "で"], after: [] };
 
-    const lines = [];
-    const when = pickRandom(["", "", "", "先日、", "この前、", "今月、"]);
-    lines.push(pickRandom([
-      `${when}${reason}で、${areaKeyword}の${storeName}さんに伺いました。`,
-      `${when}${areaKeyword}にある${storeName}さんに、${reason}で行ってきました。`,
-      `${when}${reason}で${storeName}さん（${areaKeyword}）を利用しました。`,
-      `${when}${reason}で、${areaKeyword}の${storeName}さんにお世話になりました。`,
-      `${when}${areaKeyword}の${storeName}さんへ、${reason}で行ってきました。`,
-      `${when}${reason}で${areaKeyword}の${storeName}さんを予約しました。`
-    ]));
+    const visit = pickRandom([`${place}で${w}を受けました。`, `${place}へ${w}に行ってきました。`,
+      `${place}に${w}で伺いました。`, `${place}で${w}をお願いしました。`, `${w}で${place}を利用しました。`]);
+    let opening;
+    if (reason === "初めてのホワイトニング" && Math.random() < 0.6) {
+      opening = pickRandom([`初めての${w}で、${place}に伺いました。`, `${place}で、初めて${w}を受けました。`,
+        `${place}へ、初めての${w}に行ってきました。`, `初めての${w}は${place}でお願いしました。`]);
+    } else if (rp.after.length && (!rp.lead.length || Math.random() < 0.35)) opening = visit + pickRandom(rp.after);
+    else opening = `${pickRandom(rp.lead)}、${visit}`;
 
-    // メニューは名詞のまま入る形だけにする（「回数券を受けました」のような不自然さを防ぐ）
-    const menuLine = pickRandom([
-      `今回は${menu}にしました。`,
-      `${menu}でお願いしました。`,
-      `メニューは${menu}です。`,
-      `今回お願いしたのは${menu}です。`
+    const menuLine = pickRandom(menu === "回数券"
+      ? ["回数券を利用しました。", "回数券でお願いしました。", "回数券での利用です。"]
+      : [`今回は${menu}にしました。`, `${menu}でお願いしました。`, `メニューは${menu}です。`, `${menu}を選びました。`]);
+    const impression = buildImpression(shuffle(Array.from(selected.impression)));
+
+    const before = opening + impression;
+    const people = shuffle(Array.from(selected.recommend)).map(r => {
+      const hit = RECOMMEND_REWORDS.find(x => x.from === r && before.includes(x.when) && before.includes(x.word));
+      return hit ? hit.to : r;
+    });
+    const recommend = joinList(people) + pickRandom(["におすすめです。", "におすすめしたいです。", "に合うと思います。", "に向いていると思います。", "にいいと思います。"]);
+
+    let free = freeTextValue.trim();
+    if (/[ぁ-んァ-ヶー一-龠]$/.test(free)) free += "。";
+    const closing = pickRandom(["", "", "", "ありがとうございました。", "お世話になりました。"]);
+    return { auto: opening + menuLine + impression + recommend + closing, parts: [opening, menuLine, impression, free, recommend, closing] };
+  }
+
+  function buildReviewText() {
+    let r;
+    for (let i = 0; i < 300; i++) { r = composeReview(); if (isNatural(r.auto)) break; }
+    const [opening, menuLine, impression, free, recommend, closing] = r.parts;
+    // 改行の位置も毎回少し変える
+    const layout = pickRandom([
+      [opening + menuLine, impression, free, recommend + closing],
+      [opening + menuLine, impression + free + recommend, closing],
+      [opening, menuLine + impression, free, recommend, closing],
+      [opening + menuLine + impression, free, recommend + closing]
     ]);
-    // 初めての人だけの一言。「初めて」は書き出しで出ているので、ここでは繰り返さない
-    const firstNote = isFirst ? pickRandom([
-      "少し緊張していましたが、最初に流れを説明してもらえて安心しました。",
-      "どんな感じか不安でしたが、落ち着いて受けられました。",
-      "最初は緊張しましたが、流れが分かりやすかったです。",
-      ""
-    ]) : "";
-    const blocks = [(menuLine + firstNote)];
-
-    blocks.push(pickRandom([
-      `${joinClauses(impressions)}のが良かったです。`,
-      `${joinClauses(impressions)}のが印象に残っています。`,
-      `${joinClauses(impressions)}ので、満足しています。`,
-      `個人的には、${joinClauses(impressions)}のが嬉しかったです。`,
-      `${joinClauses(impressions)}ところが良かったです。`,
-      `${joinClauses(impressions)}のがありがたかったです。`
-    ]));
-
-    blocks.push(pickRandom([
-      `${joinList(recommends)}には、おすすめしたいサロンです。`,
-      `${joinList(recommends)}にはぴったりだと思います。`,
-      `${joinList(recommends)}には、一度行ってみてほしいです。`,
-      `${joinList(recommends)}には合っていると思います。`,
-      `${joinList(recommends)}は、一度相談してみるといいと思います。`
-    ]));
-
-    // 書き出しの次は「メニュー」を置き、感想とおすすめだけ順番を入れ替える
-    lines.push(blocks[0]);
-    shuffle(blocks.slice(1)).forEach(b => lines.push(b));
-
-    if (freeText) lines.push(freeText);
-
-    lines.push(pickRandom([
-      "また通いたいです。",
-      "次回もお願いしたいです。",
-      "ありがとうございました。",
-      "また予約します。ありがとうございました。",
-      "また伺います。",
-      "次も同じメニューでお願いするつもりです。"
-    ]));
-    return lines.join("\n");
+    return layout.filter(Boolean).join("\n");
   }
 
   function showResult() {
