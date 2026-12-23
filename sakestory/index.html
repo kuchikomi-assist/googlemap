@@ -284,8 +284,6 @@
     //   空のあいだは、ボタンを押せないようにして「準備中」と表示する。
     // 2026-12-15 登録を確認（Places API：サケストーリー／堺市堺区中瓦町1丁4-7）
     googleMapReviewUrl: "https://search.google.com/local/writereview?placeid=ChIJbamAqzzdAGARILfKTytd6hM",
-    // 開店してしばらく（目安：3か月）だけ「オープンしたばかり」の一文を使う。過ぎたら false にする
-    justOpened: true,
     showPoweredBy: true,
     poweredByUrl: "#",
     // 2026-12-19 オーナー希望：Googleの口コミ画面へ進んで戻ってきたら「回答完了」画面を出す
@@ -617,7 +615,6 @@
     const s = CONFIG.storeName;
     const closings = ["また伺います。", "ごちそうさまでした。", "また行きたいと思います。", "また寄らせてもらいます。", "次回も楽しみにしています。", `また${s}さんに行きたいです。`, ""];
     if (DRINKS.some(d => selected.menu.has(d))) closings.push("次は違うお酒も飲んでみたいです。");
-    if (CONFIG.justOpened) closings.push("オープンしたばかりのお店なので、これからも楽しみです。");
     const c = pickRandom(closings);
     if (c) sentences.push(c);
 
